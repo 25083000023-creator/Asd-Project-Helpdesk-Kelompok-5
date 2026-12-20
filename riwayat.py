@@ -1,54 +1,71 @@
-"""Tahap 2 - Doubly Linked List untuk riwayat aktivitas yang bersifat append-only."""
-from datetime import datetime
+"""Tahap 4 - Queue FIFO buatan sendiri untuk tiga prioritas."""
+from collections import deque
+from tiket import validasi_teks, validasi_jenis, validasi_prioritas, buat_tiket, DAFTAR_TIKET
+from riwayat import catat_riwayat
+from undo import UNDO
 
-class Node:
-    def __init__(self, data):
-        self.data=data; self.prev=None; self.next=None
+class Queue:
+    def __init__(self): self._data=deque()
+    def enqueue(self,item): self._data.append(item)
+    def dequeue(self): return self._data.popleft() if self._data else None
+    def front(self): return self._data[0] if self._data else None
+    def is_empty(self): return len(self._data)==0
+    def size(self): return len(self._data)
+    def to_list(self): return list(self._data)
 
-class Riwayat:
-    def __init__(self):
-        self.head=None; self.tail=None; self.jumlah=0; self.no_urut=1
-    def tambah(self, aksi, kode_tiket, nilai_lama="-", nilai_baru="-", aksi_dibatalkan="-"):
-        data={"no_urut":self.no_urut,"waktu":datetime.now().strftime("%H:%M:%S"),
-              "aksi":aksi,"kode_tiket":kode_tiket,"nilai_lama":nilai_lama,
-              "nilai_baru":nilai_baru,"aksi_dibatalkan":aksi_dibatalkan}
-        node=Node(data)
-        if self.tail is None: self.head=self.tail=node
-        else:
-            node.prev=self.tail; self.tail.next=node; self.tail=node
-        self.no_urut+=1; self.jumlah+=1
-        return data
-    def semua(self):
-        hasil=[]; cur=self.head
-        while cur: hasil.append(cur.data); cur=cur.next
-        return hasil
-    def cari(self, kode):
-        return [x for x in self.semua() if x["kode_tiket"].upper()==kode.upper()]
-    def terbaru(self, n):
-        return self.semua()[-n:] if n>0 else []
-    def ringkasan(self):
-        hasil={}
-        for x in self.semua(): hasil[x["aksi"]]=hasil.get(x["aksi"],0)+1
-        return hasil
+ANTREAN={"Tinggi":Queue(),"Sedang":Queue(),"Rendah":Queue()}
+_no_laporan_berikutnya=1
+def prioritas_berikutnya():
+    for p in ("Tinggi","Sedang","Rendah"):
+        if not ANTREAN[p].is_empty(): return p
+    return None
 
-RIWAYAT=Riwayat()
+def laporkan_masalah():
+    global _no_laporan_berikutnya
+    try:
+        nama=validasi_teks(input("Nama pelapor: "),"Nama pelapor")
+        jenis=validasi_jenis(input("Jenis masalah: "))
+        deskripsi=validasi_teks(input("Deskripsi: "),"Deskripsi",5)
+        prioritas=validasi_prioritas(input("Prioritas (Tinggi/Sedang/Rendah): "))
+        nomor=_no_laporan_berikutnya
+        item={"no_laporan":nomor,"nama_pelapor":nama,"jenis_masalah":jenis,
+              "deskripsi":deskripsi,"prioritas":prioritas}
+        ANTREAN[prioritas].enqueue(item)
+        _no_laporan_berikutnya+=1
+        print(f"Laporan berhasil masuk antrean {prioritas}.")
+    except ValueError as e: print("Input ditolak:",e)
 
-def catat_riwayat(aksi,kode_tiket,nilai_lama="-",nilai_baru="-",aksi_dibatalkan="-"):
-    return RIWAYAT.tambah(aksi,kode_tiket,nilai_lama,nilai_baru,aksi_dibatalkan)
-
-def cetak(data):
-    if not data: print("Riwayat tidak ditemukan."); return
-    print(f"{'NO':4} {'WAKTU':10} {'AKSI':20} {'KODE':10} {'LAMA':22} {'BARU':25}")
-    for x in data:
-        print(f"{x['no_urut']:<4} {x['waktu']:10} {x['aksi']:20} {x['kode_tiket']:10} {x['nilai_lama'][:22]:22} {x['nilai_baru'][:25]:25}")
-
-def tampilkan_semua_riwayat():
-    cetak(RIWAYAT.semua())
-    print("Ringkasan per aksi:", RIWAYAT.ringkasan())
-
-def tampilkan_riwayat_tiket(kode):
-    cetak(RIWAYAT.cari(kode))
-
-def tampilkan_riwayat_terbaru(n):
-    if not isinstance(n,int) or n<1: print("N harus bilangan bulat positif."); return
-    cetak(RIWAYAT.terbaru(n))
+def catat_laporan_berikutnya():
+    p=prioritas_berikutnya()
+    if p is None: print("Tidak ada laporan dalam antrean."); return
+    item=ANTREAN[p].front()
+    print(f"Laporan berikutnya: {item['nama_pelapor']} | {item['jenis_masalah']} | {p}")
+    pilihan=input("Catat menjadi tiket? (y/t/n): ").strip().lower()
+    if pilihan=="n": print("Laporan tetap berada dalam antrean."); return
+    if pilihan=="t":
+        ANTREAN[p].dequeue(); print("Laporan terdepan dibatalkan."); return
+    if pilihan!="y": print("Pilihan tidak valid; laporan tetap dalam antrean."); return
+    kode=input("Kode tiket baru: ").strip().upper()
+    if not kode: print("Kode tidak boleh kosong; laporan tetap dalam antrean."); return
+    if any(t["kode"]==kode for t in DAFTAR_TIKET):
+        print("Kode tiket sudah digunakan; laporan tetap dalam antrean."); return
+    # Semua validasi sebelum dequeue agar laporan tidak hilang jika gagal.
+    try:
+        tiket=buat_tiket(item["nama_pelapor"],item["jenis_masalah"],item["deskripsi"],p,kode)
+    except ValueError as e:
+        print("Gagal membuat tiket:",e); return
+    ANTREAN[p].dequeue()
+    ringkasan=f"{tiket['jenis_masalah']}; {tiket['prioritas']}"
+    catat_riwayat("TAMBAH_ANTREAN",kode,"-",ringkasan)
+    UNDO.clear()
+    print(f"Laporan dari {item['nama_pelapor']} dicatat sebagai tiket {kode} berstatus {tiket['status']}.")
+    print("Stack Undo dikosongkan.")
+def lihat_antrean():
+    ada=False
+    for p in ("Tinggi","Sedang","Rendah"):
+        items=ANTREAN[p].to_list()
+        print(f"\\nPrioritas {p} ({len(items)} laporan):")
+        if not items: print("  Kosong")
+        for x in items:
+            ada=True; print(f"  #{x['no_laporan']} {x['nama_pelapor']} | {x['jenis_masalah']} | {x['deskripsi']}")
+    if not ada: print("Semua antrean kosong.")
